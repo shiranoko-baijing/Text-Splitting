@@ -1,0 +1,1783 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>文字割れトランジション・アニメーションエディター (YMM4 Style)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Noto+Sans+JP:wght@400;500;700;900&family=Montserrat:wght@900&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        .perspective-container {
+            perspective: 1200px;
+        }
+        /* YMM4風のスクロールバー */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #18181b;
+            border-left: 1px solid #2d2d34;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #4a4a52;
+            border-radius: 4px;
+            border: 2px solid #18181b;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #62626b;
+        }
+        /* タイムラインのグリッド背景 */
+        .timeline-grid {
+            background-size: 40px 100%;
+            background-image: linear-gradient(to right, #27272a 1px, transparent 1px);
+        }
+        /* メメニューのドロップダウン */
+        .menu-dropdown {
+            transform-origin: top left;
+            transition: transform 0.1s ease-out, opacity 0.1s ease-out;
+        }
+        .menu-dropdown.hidden {
+            transform: scaleY(0.85);
+            opacity: 0;
+            pointer-events: none;
+        }
+        #drop-overlay { transition: opacity 0.2s; pointer-events: none; opacity: 0; }
+        #drop-overlay.active { opacity: 1; z-index: 9999; pointer-events: all; }
+        /* クリップ内フェードアウト（斜線）用の背景パターン */
+        .fade-stripes {
+            background: repeating-linear-gradient(
+                -45deg,
+                rgba(244, 63, 94, 0.15),
+                rgba(244, 63, 94, 0.15) 4px,
+                rgba(0, 0, 0, 0.2) 4px,
+                rgba(0, 0, 0, 0.2) 8px
+            );
+        }
+        .fade-stripes-indigo {
+            background: repeating-linear-gradient(
+                -45deg,
+                rgba(99, 102, 241, 0.2),
+                rgba(99, 102, 241, 0.2) 4px,
+                rgba(0, 0, 0, 0.2) 4px,
+                rgba(0, 0, 0, 0.2) 8px
+            );
+        }
+    </style>
+</head>
+<body class="bg-[#121214] text-zinc-200 h-screen w-screen overflow-hidden flex flex-col font-sans select-none relative">
+
+    <div id="drop-overlay" class="fixed inset-0 bg-indigo-600/20 backdrop-blur-sm border-8 border-indigo-500 flex items-center justify-center">
+        <h1 class="text-4xl font-bold text-white shadow-lg drop-shadow-2xl tracking-widest">JSONファイルをドロップして読込</h1>
+    </div>
+
+    <!-- 1. アプリ紹介ウェルカムモーダル（起動時に自動表示） -->
+    <div id="welcome-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-[250] hidden flex items-center justify-center transition-opacity duration-300 opacity-0">
+        <div class="bg-[#1a1a1d] border border-[#2d2d34] p-8 rounded-2xl shadow-2xl max-w-md w-full transform transition-transform duration-300 scale-95" id="welcome-modal-content">
+            <div class="text-center mb-6">
+                <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-tr from-indigo-600 to-pink-600 flex items-center justify-center font-black text-3xl text-white shadow-lg shadow-indigo-500/30 mb-4">裂</div>
+                <h2 class="text-white font-bold text-xl tracking-wider mb-2">TEXT SPLIT EDITOR</h2>
+                <p class="text-indigo-400 text-xs font-mono mb-4">Version 4.0 (YMM4 UI + Scale Render Engine)</p>
+                <p class="text-zinc-400 text-sm text-left leading-relaxed">
+                    文字がダイナミックに割れ、奥から次の文字が出現するアニメーションを作成・調整できるシミュレーターです。<br><br>
+                    <span class="text-zinc-200 font-bold">✨ 主な機能:</span><br>
+                    ・動画編集ソフト(YMM4)風の直感的なUI<br>
+                    ・タイムライン上のクリップをドラッグしてタイミング調整（右ドラッグ一括移動対応）<br>
+                    ・磁石スナップ＆複製（Ctrl+D）サポート<br>
+                    ・ブラウザ共有を使わない**直接キャンバス動画エクスポート**<br>
+                    ・HTML/CSSでのアニメーション出力
+                </p>
+            </div>
+            <button class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold transition-all shadow-lg shadow-indigo-500/20 active:scale-95 cursor-pointer" id="btn-welcome-close">はじめる</button>
+        </div>
+    </div>
+
+    <!-- YMM4風 上部メニューバー -->
+    <header id="app-header" class="h-10 bg-[#1e1e22] border-b border-[#2d2d34] px-4 flex justify-between items-center shrink-0 transition-all duration-300 z-50">
+        <div class="flex items-center gap-6 h-full">
+            <div class="flex items-center gap-2">
+                <span class="w-6 h-6 rounded bg-gradient-to-tr from-indigo-600 to-pink-600 flex items-center justify-center font-black text-xs text-white">裂</span>
+                <span class="text-xs font-bold tracking-wider text-zinc-100 hidden sm:inline-block">TEXT SPLIT EDITOR PRO</span>
+            </div>
+            
+            <nav class="flex items-center text-[11px] text-zinc-300 h-full relative" id="main-menu">
+                <div class="relative h-full flex items-center">
+                    <button class="menu-btn hover:bg-[#2d2d34] px-3 h-full transition-colors flex items-center cursor-pointer" data-target="menu-file">ファイル(F)</button>
+                    <div id="menu-file" class="menu-dropdown hidden absolute top-full left-0 mt-0 w-48 bg-[#1e1e22] border border-[#2d2d34] shadow-xl py-1 z-50">
+                        <button class="w-full text-left px-4 py-1.5 hover:bg-indigo-600 hover:text-white transition-colors cursor-pointer" id="menu-action-export-video">💾 動画を保存する (MP4等)</button>
+                        <button class="w-full text-left px-4 py-1.5 hover:bg-indigo-600 hover:text-white transition-colors cursor-pointer" id="menu-action-save-json">💾 プロジェクトを保存(JSON)</button>
+                        <button class="w-full text-left px-4 py-1.5 hover:bg-indigo-600 hover:text-white transition-colors cursor-pointer" id="menu-action-load-json">📂 プロジェクトを開く(JSON)</button>
+                        <input type="file" id="file-input-load" accept=".json" class="hidden">
+                    </div>
+                </div>
+                <div class="relative h-full flex items-center">
+                    <button class="menu-btn hover:bg-[#2d2d34] px-3 h-full transition-colors flex items-center cursor-pointer" data-target="menu-edit">編集(E)</button>
+                    <div id="menu-edit" class="menu-dropdown hidden absolute top-full left-0 mt-0 w-48 bg-[#1e1e22] border border-[#2d2d34] shadow-xl py-1 z-50">
+                        <button class="w-full text-left px-4 py-1.5 hover:bg-indigo-600 hover:text-white transition-colors flex justify-between cursor-pointer" id="menu-action-play"><span>▶️ 再生/一時停止</span><span class="text-zinc-500 text-[9px]">Space</span></button>
+                        <button class="w-full text-left px-4 py-1.5 hover:bg-indigo-600 hover:text-white transition-colors cursor-pointer" id="menu-action-reset-time">⏪ タイムラインを先頭へ</button>
+                    </div>
+                </div>
+            </nav>
+        </div>
+        <div class="flex items-center gap-3 text-xs">
+            <div id="time-badge" class="bg-[#121214] border border-[#2d2d34] px-3 py-1 rounded font-mono text-indigo-400 text-[10px]">
+                設定された長さ: 5.00s
+            </div>
+        </div>
+    </header>
+
+    <!-- メインワークスペース -->
+    <main class="flex-1 flex flex-col lg:flex-row min-h-0 relative">
+        
+        <!-- 左側：プレビューモニターエリア -->
+        <div id="preview-container" class="flex-1 min-w-0 min-h-0 bg-[#151518] p-4 flex flex-col items-center justify-center relative overflow-hidden">
+            
+            <div id="guidelines" class="absolute inset-0 pointer-events-none flex items-center justify-center opacity-0 transition-opacity duration-300 z-20">
+                <div class="w-full border-t border-dashed border-red-500/30 absolute"></div>
+                <div class="h-full border-l border-dashed border-red-500/30 absolute"></div>
+            </div>
+
+            <div id="impact-flash" class="absolute inset-0 bg-white opacity-0 pointer-events-none z-30 transition-opacity duration-75"></div>
+
+            <!-- 物理的アスペクト比維持プレビューエリア -->
+            <div id="stage-bg" class="rounded border border-[#3f3f46] relative overflow-hidden flex items-center justify-center shadow-2xl bg-gradient-to-br from-zinc-900 to-black select-none">
+                <div id="checkerboard" class="absolute inset-0 bg-[linear-gradient(45deg,#18181b_25%,transparent_25%),linear-gradient(-45deg,#18181b_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#18181b_75%),linear-gradient(-45deg,transparent_75%,#18181b_75%)] bg-[size:20px_20px] opacity-30 pointer-events-none"></div>
+
+                <!-- 3D 視差効果用コンテナ -->
+                <div id="viewport-container" class="perspective-container absolute inset-0 w-full h-full flex items-center justify-center pointer-events-none z-0">
+                    <div id="text-transform-group" class="absolute flex items-center justify-center transition-all origin-center" style="width: 800px; height: 450px;">
+                        <!-- JSでここにDOMを動的に生成 -->
+                    </div>
+                </div>
+
+                <div id="status-badge" class="absolute top-3 left-3 px-2 py-0.5 bg-black/60 text-[10px] border border-zinc-700 rounded text-zinc-400 font-mono tracking-widest uppercase z-40 pointer-events-none">
+                    編集モード
+                </div>
+
+                <!-- 全画面切り替えボタン -->
+                <button id="btn-fullscreen-toggle" class="absolute top-3 right-3 p-1.5 bg-zinc-900/80 hover:bg-indigo-600 text-zinc-300 hover:text-white border border-zinc-700 hover:border-indigo-500 rounded transition-all z-50 pointer-events-auto flex items-center gap-1 text-[11px] font-semibold cursor-pointer" title="全画面表示">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l-5-5m11 5v-4m0 4h-4m4 0l-5-5"/></svg>
+                    <span id="fs-btn-label">全画面</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- 右側：プロパティパネル -->
+        <div id="settings-panel" class="w-full lg:w-[380px] h-full bg-[#1a1a1d] border-l border-[#2d2d34] flex flex-col shrink-0 transition-all duration-300 z-10">
+            <div class="h-12 bg-[#242429] border-b border-[#2d2d34] px-3 flex justify-between items-center shrink-0">
+                <span class="font-bold text-zinc-100 flex items-center gap-1.5 text-xs">
+                    <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
+                    プロパティ編集
+                </span>
+                <!-- タブ切り替えコントロール -->
+                <div class="flex bg-[#121214] rounded p-0.5 border border-[#2d2d34]">
+                    <button id="tab-btn-global" class="px-2 py-1 bg-[#242429] text-zinc-100 rounded text-[10px] font-bold transition-all shadow-sm cursor-pointer">全体</button>
+                    <button id="tab-btn-clip" class="px-2 py-1 text-zinc-400 hover:text-white rounded text-[10px] transition-all cursor-pointer">クリップ</button>
+                    <button id="tab-btn-code" class="px-2 py-1 text-zinc-400 hover:text-white rounded text-[10px] transition-all cursor-pointer">コード</button>
+                </div>
+            </div>
+
+            <!-- タブ 1: 全体基本設定 -->
+            <div id="tab-global-settings" class="flex-1 overflow-y-auto p-4 space-y-4 select-text">
+                <div class="bg-[#202024] border border-[#2d2d34] rounded-lg p-3 space-y-3">
+                    <div class="text-[11px] font-bold text-indigo-400 uppercase tracking-wider pb-1 border-b border-[#2d2d34]">
+                        ⚙️ プロジェクト全体設定
+                    </div>
+                    <div>
+                        <div class="flex justify-between items-center text-zinc-400 text-xs mb-1">
+                            <span>動画全体の長さ（秒）</span>
+                            <span id="label-max-time" class="font-mono text-indigo-400">5.0s</span>
+                        </div>
+                        <input id="global-max-time" type="range" min="2.0" max="20.0" step="0.5" value="5.0" class="w-full accent-indigo-500 bg-[#121214] h-1.5 rounded cursor-pointer">
+                    </div>
+                    <div>
+                        <label class="block text-zinc-400 text-xs mb-1">フォントファミリー</label>
+                        <select id="global-font" class="w-full bg-[#121214] border border-[#2d2d34] rounded px-2 py-1.5 text-zinc-100 text-xs focus:outline-none focus:border-indigo-500 cursor-pointer">
+                            <option value="'Dela Gothic One', sans-serif">Dela Gothic One (極太和風)</option>
+                            <option value="'Noto Sans JP', sans-serif">Noto Sans JP (ソリッド極太)</option>
+                            <option value="'Montserrat', sans-serif">Montserrat Black (洋風極太)</option>
+                            <option value="serif">明朝体 (和風クラシック)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-zinc-400 text-xs mb-1">物理イージング (動きの質)</label>
+                        <select id="global-easing" class="w-full bg-[#121214] border border-[#2d2d34] rounded px-2 py-1.5 text-zinc-100 text-[11px] focus:outline-none focus:border-indigo-500 cursor-pointer">
+                            <option value="cubic-bezier(0.77, 0, 0.175, 1)">爆発的イージング (CubicInOut)</option>
+                            <option value="cubic-bezier(0.175, 0.885, 0.32, 1.275)">飛び出すバウンド (BackOut)</option>
+                            <option value="cubic-bezier(0.25, 1, 0.5, 1)">滑らかな動き (QuintOut)</option>
+                            <option value="linear">等速運動 (Linear)</option>
+                        </select>
+                    </div>
+                    <div class="flex justify-between items-center bg-[#121214] p-2 rounded border border-[#2d2d34] cursor-pointer" onclick="document.getElementById('global-flash').click()">
+                        <span class="text-zinc-400 text-xs">分裂時の衝撃画面フラッシュ</span>
+                        <input type="checkbox" id="global-flash" class="rounded bg-zinc-800 border-zinc-700 text-indigo-500 focus:ring-0 cursor-pointer pointer-events-none">
+                    </div>
+                    <div class="text-zinc-400 text-xs mt-2 mb-1">プレビュー表示比率</div>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button id="btn-aspect-16-9" class="py-1 bg-indigo-600/20 border border-indigo-500 text-indigo-200 rounded text-[10px] font-bold cursor-pointer aspect-btn">16:9</button>
+                        <button id="btn-aspect-9-16" class="py-1 bg-[#121214] border border-[#2d2d34] text-zinc-400 rounded text-[10px] cursor-pointer aspect-btn">9:16</button>
+                        <button id="btn-aspect-1-1" class="py-1 bg-[#121214] border border-[#2d2d34] text-zinc-400 rounded text-[10px] cursor-pointer aspect-btn">1:1</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- タブ 2: 選択中のクリップ編集 -->
+            <div id="tab-clip-settings" class="flex-1 overflow-y-auto p-4 space-y-4 hidden select-text">
+                <div id="focused-clip-editor" class="space-y-4">
+                    <!-- JSで動的に設定を描画 -->
+                </div>
+            </div>
+
+            <!-- タブ 3: 出力コードタブ -->
+            <div id="tab-code" class="hidden flex-1 overflow-y-auto p-4 flex flex-col space-y-4 select-text">
+                <div class="space-y-1 shrink-0">
+                    <div class="text-[11px] font-bold text-indigo-400 uppercase tracking-wider pb-1 border-b border-[#2d2d34]">💻 Web書き出しコード</div>
+                    <p class="text-xs text-zinc-400">作成した演出をそのままHTML/CSSで出力します。</p>
+                </div>
+                <div class="relative flex-1 flex flex-col min-h-[300px]">
+                    <button id="btn-copy-code" class="absolute top-2 right-2 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-xs font-bold shadow transition-all active:scale-95 z-10 cursor-pointer">すべてコピー</button>
+                    <pre id="code-block" class="flex-1 w-full bg-[#121214] p-3 rounded border border-[#2d2d34] text-[10px] text-emerald-400 overflow-auto font-mono leading-relaxed select-text"></pre>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- 下部：タイムラインエリア -->
+    <div id="timeline-area" class="h-[320px] bg-[#1e1e22] border-t border-[#2d2d34] flex flex-col shrink-0 select-none z-20 relative">
+        <div class="bg-[#242429] border-b border-[#2d2d34] px-4 py-1.5 flex justify-between items-center shrink-0">
+            <div class="flex items-center gap-4">
+                <span class="font-bold text-zinc-300 flex items-center gap-1 text-xs">
+                    <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    タイムライン (右クリック範囲選択)
+                </span>
+                <button id="btn-add-clip" class="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-[10px] font-bold shadow transition-colors cursor-pointer flex items-center gap-1">
+                    <span>＋</span> クリップ追加
+                </button>
+                <div class="flex items-center gap-1 bg-[#121214] border border-[#2d2d34] rounded p-0.5 ml-2">
+                    <button id="btn-trigger" class="p-1 hover:bg-[#242429] text-indigo-400 hover:text-indigo-300 rounded transition-colors cursor-pointer" title="再生"><svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd"/></svg></button>
+                    <button id="btn-reset" class="p-1 hover:bg-[#242429] text-zinc-400 hover:text-white rounded transition-colors cursor-pointer" title="リセット"><svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8 7a1 1 0 00-1 1v4a1 1 0 001 1h4a1 1 0 001-1V8a1 1 0 00-1-1H8z" clip-rule="evenodd"/></svg></button>
+                </div>
+            </div>
+            <div class="flex items-center gap-6 text-xs">
+                <label class="flex items-center gap-1.5 cursor-pointer hover:text-zinc-200"><input type="checkbox" id="chk-loop" class="rounded bg-zinc-800 border-zinc-700 text-indigo-500 focus:ring-0 cursor-pointer"><span>ループ再生</span></label>
+                <div class="font-mono text-indigo-400 text-[11px] bg-[#121214] px-2 py-0.5 rounded border border-[#2d2d34]" id="val-time-display">0.00s / 5.00s</div>
+            </div>
+        </div>
+
+        <div class="flex-1 flex overflow-hidden relative">
+            <!-- トラックヘッダーリスト -->
+            <div id="timeline-tracks" class="w-[100px] bg-[#1a1a1d] border-r border-[#2d2d34] flex flex-col shrink-0 text-[11px] font-medium text-zinc-400 z-10 shadow-[2px_0_5px_rgba(0,0,0,0.2)] overflow-y-auto overflow-x-hidden">
+                <!-- JS動的生成 -->
+            </div>
+            <!-- クリップ配置エリア -->
+            <div id="timeline-container-right" class="flex-1 overflow-auto flex flex-col relative bg-[#151518]">
+                <!-- ルーラー -->
+                <div id="timeline-ruler" class="h-6 border-b border-[#2d2d34] relative bg-[#1e1e22] shrink-0 text-[9px] font-mono text-zinc-500 timeline-grid cursor-pointer select-none">
+                    <!-- JSで目盛を自動生成 -->
+                </div>
+                <!-- クリップ群 -->
+                <div id="timeline-clips" class="relative timeline-grid flex flex-col py-1 min-h-full">
+                    <!-- JS動的生成 -->
+                </div>
+                <!-- 吸着スナップライン -->
+                <div id="snap-guide-bar" class="absolute top-0 bottom-0 w-px bg-yellow-400 shadow-[0_0_8px_#facc15] pointer-events-none hidden z-30"></div>
+                <!-- 複数選択用投げ縄枠 -->
+                <div id="drag-select-box" class="absolute border border-blue-400 bg-blue-500/20 pointer-events-none hidden z-40"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 全画面用フローティングコントロールバー -->
+    <div id="fullscreen-controls" class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-zinc-950/90 border border-zinc-800/80 backdrop-blur-xl px-6 py-3 rounded-xl shadow-2xl transition-all duration-300 flex items-center gap-6 z-[100] pointer-events-auto opacity-0 scale-95 translate-y-10 hidden max-w-lg w-[90%]">
+        <div class="flex items-center gap-2">
+            <button id="btn-fs-trigger" class="p-1.5 hover:bg-zinc-800 text-indigo-400 hover:text-indigo-300 rounded transition-colors cursor-pointer" title="再生">
+                <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd"/></svg>
+            </button>
+            <button id="btn-fs-reset" class="p-1.5 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded transition-colors cursor-pointer" title="リセット">
+                <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8 7a1 1 0 00-1 1v4a1 1 0 001 1h4a1 1 0 001-1V8a1 1 0 00-1-1H8z" clip-rule="evenodd"/></svg>
+            </button>
+        </div>
+        <div class="flex-1 flex items-center gap-2">
+            <span class="text-[9px] text-zinc-500 font-mono">0.0s</span>
+            <input id="range-fs-seek" type="range" min="0" max="500" value="0" class="flex-1 accent-indigo-500 bg-zinc-800 h-1.5 rounded appearance-none cursor-pointer">
+            <span id="label-fs-max-time" class="text-[9px] text-zinc-500 font-mono">5.0s</span>
+        </div>
+        <button id="btn-fs-close" class="px-2.5 py-1 bg-rose-600/20 hover:bg-rose-600 text-rose-200 hover:text-white text-[11px] font-bold rounded transition-colors cursor-pointer">
+            閉じる
+        </button>
+    </div>
+
+    <!-- 動画保存用プログレスモーダル -->
+    <div id="export-progress-modal" class="fixed inset-0 bg-black/85 backdrop-blur-md z-[500] hidden flex items-center justify-center">
+        <div class="bg-[#1a1a1d] border border-[#2d2d34] p-8 rounded-2xl shadow-2xl max-w-sm w-full text-center">
+            <div class="w-14 h-14 mx-auto rounded-full border-4 border-indigo-500/30 border-t-indigo-500 animate-spin mb-4"></div>
+            <h3 class="text-white font-bold text-lg mb-2">動画保存中...</h3>
+            <p class="text-zinc-400 text-xs mb-4">仮想キャンバス上で1コマずつ完璧にレンダリングしています。<br>少々お待ちください。</p>
+            <div class="w-full bg-zinc-800 h-2 rounded-full overflow-hidden mb-2">
+                <div id="export-progress-bar" class="bg-indigo-500 h-full w-0 transition-all duration-75"></div>
+            </div>
+            <span id="export-percent" class="font-mono text-indigo-400 font-bold text-sm">0%</span>
+        </div>
+    </div>
+
+    <!-- 動画保存成功モーダル -->
+    <div id="export-success-modal" class="fixed inset-0 bg-black/90 backdrop-blur-md z-[500] hidden flex items-center justify-center">
+        <div class="bg-[#1a1a1d] border border-[#2d2d34] p-6 rounded-2xl shadow-2xl max-w-lg w-full flex flex-col items-center">
+            <div class="w-12 h-12 rounded-full bg-emerald-600/20 flex items-center justify-center text-emerald-400 text-2xl font-bold mb-3">✓</div>
+            <h3 class="text-white font-bold text-lg mb-1">保存が成功しました！</h3>
+            <p class="text-zinc-400 text-xs mb-4 text-center">自動保存が実行されました。以下の内蔵プレイヤーで、シーク再生をお試しください。</p>
+            
+            <div class="w-full aspect-video bg-black rounded border border-zinc-700 overflow-hidden mb-4 relative">
+                <video id="success-preview-player" controls class="w-full h-full bg-black" playsinline></video>
+            </div>
+
+            <button id="btn-success-close" class="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg transition-all active:scale-95 cursor-pointer">
+                閉じる
+            </button>
+        </div>
+    </div>
+
+    <!-- 通知トースト -->
+    <div id="toast-message" class="fixed bottom-6 right-6 px-4 py-2 bg-emerald-600 text-white text-xs font-bold rounded shadow-lg shadow-emerald-600/20 opacity-0 transform translate-y-2 pointer-events-none transition-all duration-300 z-[400]">通知</div>
+
+    <!-- fix-webm-duration ライブラリをローカル統合 -->
+    <script>
+        (function() {
+            var exports = {};
+            function ysf_fix_duration(blob, duration, callback) {
+                var reader = new FileReader();
+                reader.onload = function() {
+                    var buffer = reader.result;
+                    var view = new DataView(buffer);
+                    var length = view.byteLength;
+                    var pos = 0;
+                    
+                    while (pos < length) {
+                        var id = getEBMLID(view, pos);
+                        var size = getEBMLSize(view, pos + id.length);
+                        if (id.hex === '18538067') { // Segment ID
+                            pos += id.length + size.length;
+                            break;
+                        }
+                        pos += id.length + size.length + size.value;
+                    }
+                    
+                    var infoPos = -1;
+                    var durationPos = -1;
+                    
+                    while (pos < length) {
+                        var id = getEBMLID(view, pos);
+                        var size = getEBMLSize(view, pos + id.length);
+                        if (id.hex === '1549a966') { // Info ID
+                            infoPos = pos;
+                            var infoEnd = pos + id.length + size.length + size.value;
+                            var subPos = pos + id.length + size.length;
+                            while (subPos < infoEnd) {
+                                var subId = getEBMLID(view, subPos);
+                                var subSize = getEBMLSize(view, subPos + subId.length);
+                                if (subId.hex === '4489') { // Duration ID
+                                    durationPos = subPos;
+                                    break;
+                                }
+                                subPos += subId.length + subSize.length + subSize.value;
+                            }
+                            break;
+                        }
+                        pos += id.length + size.length + size.value;
+                    }
+                    
+                    if (infoPos !== -1) {
+                        var durationBuffer = new ArrayBuffer(8);
+                        var durationView = new DataView(durationBuffer);
+                        durationView.setFloat64(0, duration);
+                        
+                        var chunks = [];
+                        if (durationPos !== -1) {
+                            chunks.push(buffer.slice(0, durationPos + 2));
+                            chunks.push(durationBuffer);
+                            chunks.push(buffer.slice(durationPos + 10));
+                        } else {
+                            var durationElement = new Uint8Array([0x44, 0x89, 0x88]);
+                            chunks.push(buffer.slice(0, infoPos + 6));
+                            chunks.push(durationElement);
+                            chunks.push(durationBuffer);
+                            chunks.push(buffer.slice(infoPos + 6));
+                        }
+                        callback(new Blob(chunks, { type: blob.type }));
+                    } else {
+                        callback(blob);
+                    }
+                };
+                reader.readAsArrayBuffer(blob);
+            }
+            
+            function getEBMLID(view, pos) {
+                var firstByte = view.getUint8(pos);
+                var len = 1;
+                if (firstByte >= 128) len = 1;
+                else if (firstByte >= 64) len = 2;
+                else if (firstByte >= 32) len = 3;
+                else if (firstByte >= 16) len = 4;
+                var bytes = [];
+                for (var i = 0; i < len; i++) {
+                    var byteStr = view.getUint8(pos + i).toString(16);
+                    if (byteStr.length < 2) byteStr = '0' + byteStr;
+                    bytes.push(byteStr);
+                }
+                return { length: len, hex: bytes.join('') };
+            }
+            
+            function getEBMLSize(view, pos) {
+                var firstByte = view.getUint8(pos);
+                var len = 1;
+                var mask = 128;
+                while (mask > 0) {
+                    if ((firstByte & mask) === mask) break;
+                    len++;
+                    mask >>= 1;
+                }
+                var value = firstByte & (mask - 1);
+                for (var i = 1; i < len; i++) {
+                    value = (value << 8) | view.getUint8(pos + i);
+                }
+                return { length: len, value: value };
+            }
+            
+            window.ysFixWebmDuration = ysf_fix_duration;
+        })();
+    </script>
+
+    <script type="module">
+        // --- 0. ウェルカムモーダルの初期セットアップ ---
+        const welcomeModal = document.getElementById('welcome-modal');
+        const btnWelcomeClose = document.getElementById('btn-welcome-close');
+
+        function showWelcomeModal() {
+            if (welcomeModal) {
+                welcomeModal.classList.remove('hidden');
+                setTimeout(() => {
+                    welcomeModal.style.opacity = '1';
+                    const content = document.getElementById('welcome-modal-content');
+                    if(content) content.style.transform = 'scale(1)';
+                }, 50);
+            }
+        }
+
+        // 起動時に直接ウェルカムモーダルを起動する
+        showWelcomeModal();
+
+        btnWelcomeClose?.addEventListener('click', () => {
+            if(welcomeModal) welcomeModal.style.opacity = '0';
+            const content = document.getElementById('welcome-modal-content');
+            if(content) content.style.transform = 'scale(0.95)';
+            setTimeout(() => {
+                if(welcomeModal) welcomeModal.classList.add('hidden');
+                // アプリケーション初期化用の関数があれば呼び出しをフック
+                if (typeof initApp === 'function') initApp();
+            }, 300);
+        });
+
+        // --- 1. 状態管理 (App State) ---
+        const PIXELS_PER_SECOND = 200; 
+        
+        window.appState = {
+            global: { font: "'Dela Gothic One', sans-serif", easing: "cubic-bezier(0.77, 0, 0.175, 1)", flash: true, splitDir: 'vertical', maxTime: 5.0 },
+            base: { text: "BREAK", color: "#ffffff", start: 0.6, dur: 1.2, shift: 180, rotate: 25, blur: 8 },
+            clips: [
+                { id: "clip_1", text: "RISE UP", color: "#ff2e93", start: 1.5, dur: 1.2, size: 96, posX: 0, posY: 0, glow: 40, shadow: 30, riseType: "rise-3d" }
+            ],
+            selectedClipIds: [] 
+        };
+
+        window.activeClipId = 'clip_1'; 
+        let currentTime = 0.0;
+        let isPlaying = false;
+        let lastFrameTime = 0;
+        let animationFrameId = null;
+        let isTheaterMode = false;
+        let lastPlayedImpact = false;
+        let currentAspect = '16-9'; // '16-9', '9-16', '1-1'
+
+        const toast = document.getElementById('toast-message');
+        const impactFlash = document.getElementById('impact-flash');
+        const previewContainer = document.getElementById('preview-container');
+
+        window.showToast = function(msg) {
+            toast.textContent = msg; toast.style.opacity = '1'; toast.style.transform = 'translateY(0)';
+            setTimeout(() => { toast.style.opacity = '0'; toast.style.transform = 'translateY(2px)'; }, 2500);
+        }
+
+        // --- 2. プレビュー画面のダイナミック・スケールシステム ---
+        function resizeStage() {
+            const container = document.getElementById('preview-container');
+            const stage = document.getElementById('stage-bg');
+            const group = document.getElementById('text-transform-group');
+            if (!container || !stage || !group) return;
+
+            if (isTheaterMode) {
+                stage.style.width = '100vw';
+                stage.style.height = '100vh';
+                stage.style.maxWidth = 'none';
+                stage.style.maxHeight = 'none';
+                
+                let baseW = 800;
+                let baseH = 450;
+                if (currentAspect === '9-16') { baseW = 450; baseH = 800; }
+                else if (currentAspect === '1-1') { baseW = 600; baseH = 600; }
+                
+                let scale = Math.min(window.innerWidth / baseW, window.innerHeight / baseH);
+                group.style.width = `${baseW}px`;
+                group.style.height = `${baseH}px`;
+                group.style.transform = `scale(${scale})`;
+                return;
+            }
+
+            const maxW = container.clientWidth - 32;
+            const maxH = container.clientHeight - 32;
+
+            let ratio = 16 / 9;
+            if (currentAspect === '9-16') ratio = 9 / 16;
+            else if (currentAspect === '1-1') ratio = 1;
+
+            let targetW = maxW;
+            let targetH = maxW / ratio;
+
+            if (targetH > maxH) {
+                targetH = maxH;
+                targetW = maxH * ratio;
+            }
+
+            stage.style.width = `${targetW}px`;
+            stage.style.height = `${targetH}px`;
+            stage.style.maxWidth = `${maxW}px`;
+            stage.style.maxHeight = `${maxH}px`;
+
+            let baseW = 800;
+            let baseH = 450;
+            if (currentAspect === '9-16') { baseW = 450; baseH = 800; }
+            else if (currentAspect === '1-1') { baseW = 600; baseH = 600; }
+
+            let scale = targetW / baseW;
+            group.style.width = `${baseW}px`;
+            group.style.height = `${baseH}px`;
+            group.style.transform = `scale(${scale})`;
+        }
+        window.resizeStage = resizeStage;
+        window.addEventListener('resize', resizeStage);
+
+        // --- 3. メニュー制御 ---
+        const menuBtns = document.querySelectorAll('.menu-btn');
+        let activeMenu = null;
+        function closeAllMenus() {
+            document.querySelectorAll('.menu-dropdown').forEach(m => m.classList.add('hidden'));
+            menuBtns.forEach(b => b.classList.remove('bg-[#2d2d34]'));
+            activeMenu = null;
+        }
+        menuBtns.forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const tid = btn.getAttribute('data-target');
+                if (activeMenu === tid) closeAllMenus();
+                else { closeAllMenus(); document.getElementById(tid).classList.remove('hidden'); btn.classList.add('bg-[#2d2d34]'); activeMenu = tid; }
+            });
+            btn.addEventListener('mouseenter', () => { if (activeMenu && activeMenu !== btn.getAttribute('data-target')) btn.click(); });
+        });
+        window.addEventListener('click', (e) => { if (activeMenu && !e.target.closest('#main-menu')) closeAllMenus(); });
+
+        const dropOverlay = document.getElementById('drop-overlay');
+        window.addEventListener('dragover', (e) => { e.preventDefault(); dropOverlay.classList.add('active'); });
+        window.addEventListener('dragleave', (e) => { if(e.target === dropOverlay) dropOverlay.classList.remove('active'); });
+        window.addEventListener('drop', (e) => {
+            e.preventDefault(); dropOverlay.classList.remove('active');
+            const file = e.dataTransfer.files[0];
+            if (file && file.name.endsWith('.json')) loadProjectFile(file);
+        });
+
+        function loadProjectFile(file) {
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                try {
+                    const data = JSON.parse(evt.target.result);
+                    if(data.global && data.base && data.clips) {
+                        if (!data.global.maxTime) data.global.maxTime = 5.0;
+                        window.appState = data;
+                        window.activeClipId = window.appState.clips.length > 0 ? window.appState.clips[0].id : 'base';
+                        window.appState.selectedClipIds = [window.activeClipId];
+                        syncStateToUI();
+                        renderTimeline();
+                        renderPreviewDOM();
+                        resetAnimation();
+                        resizeStage();
+                        showToast('プロジェクトを読み込みました');
+                    }
+                } catch(e) { showToast('エラー: 不正なプロジェクトファイルです'); }
+            };
+            reader.readAsText(file);
+        }
+
+        document.getElementById('menu-action-load-json').addEventListener('click', () => { closeAllMenus(); document.getElementById('file-input-load').click(); });
+        document.getElementById('file-input-load').addEventListener('change', (e) => {
+            if(e.target.files[0]) loadProjectFile(e.target.files[0]);
+            e.target.value = '';
+        });
+
+        document.getElementById('menu-action-save-json').addEventListener('click', () => {
+            closeAllMenus();
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(window.appState));
+            const a = document.createElement('a');
+            a.href = dataStr; a.download = "text_split_project.json";
+            document.body.appendChild(a); a.click(); a.remove();
+            showToast('JSONファイルを保存しました');
+        });
+
+        document.getElementById('menu-action-export-video').addEventListener('click', async () => {
+            closeAllMenus();
+            
+            let canvasW = 1280;
+            let canvasH = 720;
+            if (currentAspect === '9-16') { canvasW = 720; canvasH = 1280; }
+            else if (currentAspect === '1-1') { canvasW = 960; canvasH = 960; }
+            
+            const renderCanvas = document.createElement('canvas');
+            renderCanvas.width = canvasW; renderCanvas.height = canvasH;
+            const ctx = renderCanvas.getContext('2d');
+            
+            const fps = 30;
+            const maxTime = window.appState.global.maxTime || 5.0;
+            const totalFrames = Math.floor(maxTime * fps);
+            
+            const candidates = [
+                { type: 'video/mp4;codecs=avc1', ext: '.mp4' },
+                { type: 'video/mp4;codecs=h264', ext: '.mp4' },
+                { type: 'video/mp4', ext: '.mp4' },
+                { type: 'video/webm;codecs=h264', ext: '.mp4' }, 
+                { type: 'video/webm;codecs=vp9', ext: '.webm' },
+                { type: 'video/webm', ext: '.webm' }
+            ];
+            
+            let selected = null;
+            let stream = renderCanvas.captureStream(fps);
+            
+            for (let cand of candidates) {
+                if (MediaRecorder.isTypeSupported(cand.type)) {
+                    try {
+                        let testRec = new MediaRecorder(stream, { mimeType: cand.type });
+                        selected = cand;
+                        break;
+                    } catch (e) {
+                        console.warn("MIME type claimed supported but failed to instantiate:", cand.type, e);
+                    }
+                }
+            }
+            
+            let options = {};
+            let ext = '.webm';
+            if (selected) {
+                options = { mimeType: selected.type, videoBitsPerSecond: 6000000 };
+                ext = selected.ext;
+            }
+            
+            const pModal = document.getElementById('export-progress-modal');
+            const pBar = document.getElementById('export-progress-bar');
+            const pPercent = document.getElementById('export-percent');
+            
+            pModal.classList.remove('hidden');
+            pBar.style.width = '0%';
+            pPercent.textContent = '0%';
+            
+            let mediaRecorder;
+            try {
+                mediaRecorder = selected ? new MediaRecorder(stream, options) : new MediaRecorder(stream);
+            } catch (err) {
+                mediaRecorder = new MediaRecorder(stream);
+                ext = '.webm';
+            }
+
+            const chunks = [];
+            mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+            mediaRecorder.start();
+            
+            for (let f = 0; f <= totalFrames; f++) {
+                const sec = f / fps;
+                await drawFrameToCanvas(ctx, renderCanvas.width, renderCanvas.height, sec);
+                
+                const percent = Math.floor((f / totalFrames) * 100);
+                pBar.style.width = `${percent}%`;
+                pPercent.textContent = `${percent}%`;
+                
+                await new Promise(r => setTimeout(r, 1000 / fps));
+            }
+            
+            mediaRecorder.stop();
+            mediaRecorder.onstop = () => {
+                pModal.classList.add('hidden');
+                const rawBlob = new Blob(chunks, { type: selected ? selected.type : 'video/webm' });
+                
+                window.ysFixWebmDuration(rawBlob, maxTime * 1000, (fixedBlob) => {
+                    const videoURL = URL.createObjectURL(fixedBlob);
+                    
+                    const a = document.createElement('a');
+                    a.href = videoURL; a.download = `animation_export${ext}`;
+                    document.body.appendChild(a); a.click(); a.remove();
+                    
+                    const successModal = document.getElementById('export-success-modal');
+                    const successPlayer = document.getElementById('success-preview-player');
+                    successPlayer.src = videoURL;
+                    successModal.classList.remove('hidden');
+                    
+                    showToast(`高精度レンダリングで動画保存を完了しました！(${ext.toUpperCase()})`);
+                });
+            };
+        });
+
+        async function drawFrameToCanvas(ctx, w, h, sec) {
+            const grad = ctx.createLinearGradient(0, 0, w, h);
+            grad.addColorStop(0, '#18181b'); grad.addColorStop(1, '#09090b');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, w, h);
+            
+            const cx = w / 2;
+            const cy = h / 2;
+            
+            let baseW = 800;
+            if (currentAspect === '9-16') baseW = 450;
+            else if (currentAspect === '1-1') baseW = 600;
+            
+            const renderScale = w / baseW;
+            const fontName = window.appState.global.font.replace(/'/g, "");
+            
+            const b = window.appState.base;
+            let pBase = 0;
+            let opBase = 1;
+            
+            if (sec < b.start) {
+                pBase = 0;
+                opBase = 1;
+            } else if (sec >= b.start && sec <= b.start + b.dur) {
+                pBase = getEasingValue((sec - b.start) / b.dur);
+                opBase = 1 - pBase;
+                const fadeOutStart = b.start + b.dur - 0.2;
+                if (sec > fadeOutStart && b.dur > 0.2) {
+                    opBase = Math.min(opBase, (b.start + b.dur - sec) / 0.2);
+                }
+            } else {
+                pBase = 1;
+                opBase = 0;
+            }
+            
+            if (opBase > 0) {
+                ctx.save();
+                ctx.font = `900 ${96 * renderScale}px ${fontName}`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillStyle = b.color;
+                
+                const sft = b.shift * pBase * renderScale;
+                const rot = (b.rotate * pBase * Math.PI) / 180;
+                const scale = 1 - pBase * 0.1;
+                
+                if (window.appState.global.splitDir === 'vertical') {
+                    ctx.save();
+                    ctx.beginPath(); ctx.rect(0, 0, w, cy); ctx.clip();
+                    ctx.translate(cx, cy - sft);
+                    ctx.rotate(-rot);
+                    ctx.scale(scale, scale);
+                    if (b.blur * pBase > 0) ctx.filter = `blur(${b.blur * pBase * renderScale}px)`;
+                    ctx.globalAlpha = opBase;
+                    ctx.fillText(b.text, 0, 0);
+                    ctx.restore();
+                    
+                    ctx.save();
+                    ctx.beginPath(); ctx.rect(0, cy, w, cy); ctx.clip();
+                    ctx.translate(cx, cy + sft);
+                    ctx.rotate(rot);
+                    ctx.scale(scale, scale);
+                    if (b.blur * pBase > 0) ctx.filter = `blur(${b.blur * pBase * renderScale}px)`;
+                    ctx.globalAlpha = opBase;
+                    ctx.fillText(b.text, 0, 0);
+                    ctx.restore();
+                } else {
+                    ctx.save();
+                    ctx.beginPath(); ctx.rect(0, 0, cx, h); ctx.clip();
+                    ctx.translate(cx - sft, cy);
+                    ctx.rotate(-rot);
+                    ctx.scale(scale, scale);
+                    if (b.blur * pBase > 0) ctx.filter = `blur(${b.blur * pBase * renderScale}px)`;
+                    ctx.globalAlpha = opBase;
+                    ctx.fillText(b.text, 0, 0);
+                    ctx.restore();
+                    
+                    ctx.save();
+                    ctx.beginPath(); ctx.rect(cx, 0, cx, h); ctx.clip();
+                    ctx.translate(cx + sft, cy);
+                    ctx.rotate(rot);
+                    ctx.scale(scale, scale);
+                    if (b.blur * pBase > 0) ctx.filter = `blur(${b.blur * pBase * renderScale}px)`;
+                    ctx.globalAlpha = opBase;
+                    ctx.fillText(b.text, 0, 0);
+                    ctx.restore();
+                }
+                ctx.restore();
+            }
+            
+            window.appState.clips.forEach(clip => {
+                const end = clip.start + clip.dur;
+                if (sec >= clip.start && sec <= end) {
+                    let p = 0;
+                    let opacity = 0;
+                    const animDur = Math.min(clip.dur, 1.2);
+                    
+                    if (sec < clip.start + animDur) {
+                        p = getEasingValue((sec - clip.start) / animDur);
+                        opacity = p;
+                    } else {
+                        p = 1; opacity = 1;
+                    }
+                    
+                    const fadeOutStart = end - 0.2;
+                    if (sec > fadeOutStart && clip.dur > 0.2) {
+                        opacity = (end - sec) / 0.2;
+                    }
+                    
+                    ctx.save();
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.font = `900 ${clip.size * renderScale}px ${fontName}`;
+                    ctx.globalAlpha = opacity;
+                    
+                    if (clip.glow > 0) {
+                        ctx.shadowColor = clip.color;
+                        ctx.shadowBlur = clip.glow * renderScale;
+                    }
+                    ctx.fillStyle = clip.color;
+                    
+                    let tx = cx + clip.posX * renderScale;
+                    let ty = cy + clip.posY * renderScale;
+                    
+                    if (clip.riseType === 'rise-3d' || clip.riseType === 'slide-up') {
+                        const yStart = 200 * (1 - p) * renderScale;
+                        ctx.translate(tx, ty + yStart);
+                        if (clip.riseType === 'rise-3d') {
+                            ctx.scale(0.8 + p * 0.2, 0.8 + p * 0.2);
+                        }
+                    } else if (clip.riseType === 'zoom-in') {
+                        ctx.translate(tx, ty);
+                        ctx.scale(0.1 + p * 0.9, 0.1 + p * 0.9);
+                    } else {
+                        ctx.translate(tx, ty);
+                    }
+                    
+                    ctx.fillText(clip.text, 0, 0);
+                    ctx.restore();
+                }
+            });
+        }
+
+        function syncStateToUI() {
+            document.getElementById('global-font').value = window.appState.global.font;
+            document.getElementById('global-easing').value = window.appState.global.easing;
+            document.getElementById('global-flash').checked = window.appState.global.flash;
+            
+            const maxTime = window.appState.global.maxTime || 5.0;
+            document.getElementById('global-max-time').value = maxTime;
+            document.getElementById('label-max-time').textContent = `${maxTime.toFixed(1)}s`;
+            document.getElementById('time-badge').textContent = `設定された長さ: ${maxTime.toFixed(2)}s`;
+            document.getElementById('label-fs-max-time').textContent = `${maxTime.toFixed(1)}s`;
+
+            renderFocusedClipEditor();
+        }
+
+        window.renderFocusedClipEditor = function() {
+            const container = document.getElementById('focused-clip-editor');
+            if (!container) return;
+
+            if (window.activeClipId === 'base') {
+                const b = window.appState.base;
+                container.innerHTML = `
+                    <div class="bg-[#202024] border border-rose-500/30 rounded-lg p-3 space-y-3">
+                        <div class="text-[11px] font-bold text-rose-400 uppercase tracking-wider pb-1 border-b border-[#2d2d34] flex justify-between items-center">
+                            <span>⚡ Text 1 (割れる文字ベース) の編集</span>
+                            <span class="text-[9px] bg-rose-500/10 px-1.5 py-0.5 rounded text-rose-300 border border-rose-500/20">固定ベース</span>
+                        </div>
+                        <div>
+                            <label class="block text-zinc-400 text-xs mb-1">テキスト</label>
+                            <div class="flex gap-2">
+                                <input id="base-text" type="text" value="${b.text}" class="flex-1 bg-[#121214] border border-[#2d2d34] rounded px-2.5 py-1.5 text-zinc-100 text-sm focus:outline-none focus:border-rose-500 transition-colors">
+                                <input id="base-color" type="color" value="${b.color}" class="w-8 h-8 rounded border-0 bg-transparent cursor-pointer shrink-0 mt-0.5">
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button id="btn-dir-v" class="py-1 text-xs rounded font-medium transition-all cursor-pointer ${window.appState.global.splitDir==='vertical'?'bg-rose-600/20 border border-rose-500 text-rose-200':'bg-[#121214] border border-[#2d2d34] text-zinc-400'}">↕ 縦割り</button>
+                            <button id="btn-dir-h" class="py-1 text-xs rounded font-medium transition-all cursor-pointer ${window.appState.global.splitDir==='horizontal'?'bg-rose-600/20 border border-rose-500 text-rose-200':'bg-[#121214] border border-[#2d2d34] text-zinc-400'}">↔ 横割り</button>
+                        </div>
+                        <div class="space-y-3 pt-2">
+                            ${createBaseSliderHtml('dur', '割れる演出の長さ (秒)', 0.1, 5, 0.1, b.dur)}
+                            ${createBaseSliderHtml('shift', 'スライド移動幅 (px)', 50, 400, 10, b.shift)}
+                            ${createBaseSliderHtml('rotate', '回転傾斜角度 (度)', 0, 90, 5, b.rotate)}
+                            ${createBaseSliderHtml('blur', 'フェードブラー強度 (px)', 0, 40, 1, b.blur)}
+                        </div>
+                    </div>
+                `;
+                bindBaseEvents();
+            } else {
+                const clip = window.appState.clips.find(c => c.id === window.activeClipId);
+                if(!clip) {
+                    container.innerHTML = `<div class="p-4 text-center text-zinc-500 text-xs bg-[#202024] border border-[#2d2d34] rounded-lg">タイムラインで編集したいクリップを選択してください。</div>`;
+                    return;
+                }
+
+                container.innerHTML = `
+                    <div class="bg-[#202024] border border-indigo-500/30 rounded-lg p-3 space-y-3">
+                        <div class="text-[11px] font-bold text-indigo-400 uppercase tracking-wider pb-1 border-b border-[#2d2d34] flex justify-between items-center">
+                            <span>🎬 追加クリップの詳細編集</span>
+                            <button onclick="deleteClip('${clip.id}')" class="text-rose-400 hover:text-rose-300 text-[9px] px-2 py-0.5 rounded border border-rose-500/30 hover:bg-rose-500/10 transition-colors">削除</button>
+                        </div>
+                        <div>
+                            <label class="block text-zinc-400 text-xs mb-1">テキスト内容</label>
+                            <div class="flex gap-2">
+                                <input id="f-clip-text" type="text" value="${clip.text}" class="flex-1 bg-[#121214] border border-[#2d2d34] rounded px-2.5 py-1.5 text-zinc-100 text-sm focus:outline-none focus:border-indigo-500">
+                                <input id="f-clip-color" type="color" value="${clip.color}" class="w-8 h-8 rounded border-0 bg-transparent cursor-pointer shrink-0 mt-0.5">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-zinc-400 text-xs mb-1">出現モーションタイプ</label>
+                            <select id="f-clip-rise" class="w-full bg-[#121214] border border-[#2d2d34] rounded px-2 py-1.5 text-zinc-100 text-xs focus:outline-none focus:border-indigo-500 cursor-pointer">
+                                <option value="rise-3d" ${clip.riseType==='rise-3d'?'selected':''}>3D起き上がり (下から)</option>
+                                <option value="slide-up" ${clip.riseType==='slide-up'?'selected':''}>ソリッド・スライドアップ</option>
+                                <option value="zoom-in" ${clip.riseType==='zoom-in'?'selected':''}>ズーム手前出現</option>
+                                <option value="fade-only" ${clip.riseType==='fade-only'?'selected':''}>純粋なフェードイン</option>
+                            </select>
+                        </div>
+                        <div class="space-y-3 pt-2">
+                            ${createClipSliderHtml(clip.id, 'dur', '演出の長さ (秒)', 0.1, 5, 0.1, clip.dur)}
+                            ${createClipSliderHtml(clip.id, 'size', 'フォントサイズ (px)', 40, 150, 1, clip.size)}
+                            ${createClipSliderHtml(clip.id, 'posX', 'X位置偏移 (px)', -300, 300, 1, clip.posX)}
+                            ${createClipSliderHtml(clip.id, 'posY', 'Y位置偏移 (px)', -300, 300, 1, clip.posY)}
+                            ${createClipSliderHtml(clip.id, 'glow', 'ネオングロー強度 (%)', 0, 100, 1, clip.glow)}
+                            ${createClipSliderHtml(clip.id, 'shadow', '背景シャドウ不透明度 (%)', 0, 100, 1, clip.shadow)}
+                        </div>
+                    </div>
+                `;
+                bindClipEvents(clip.id);
+            }
+        }
+
+        function createBaseSliderHtml(prop, label, min, max, step, val) {
+            return `
+            <div>
+                <div class="flex justify-between items-center text-zinc-400 text-xs mb-1">
+                    <span>${label}</span>
+                    <input id="base-num-${prop}" type="number" min="${min}" max="${max}" step="${step}" value="${val}" class="w-14 bg-[#121214] border border-[#2d2d34] rounded px-1 text-center font-mono text-zinc-200">
+                </div>
+                <input id="base-rng-${prop}" type="range" min="${min}" max="${max}" step="${step}" value="${val}" class="w-full accent-rose-500 bg-[#121214] h-1.5 rounded cursor-pointer">
+            </div>`;
+        }
+
+        function createClipSliderHtml(clipId, prop, label, min, max, step, val) {
+            return `
+            <div>
+                <div class="flex justify-between items-center text-zinc-400 text-xs mb-1">
+                    <span>${label}</span>
+                    <input id="clip-num-${prop}" type="number" min="${min}" max="${max}" step="${step}" value="${val}" class="w-14 bg-[#121214] border border-[#2d2d34] rounded px-1 text-center font-mono text-zinc-200">
+                </div>
+                <input id="clip-rng-${prop}" type="range" min="${min}" max="${max}" step="${step}" value="${val}" class="w-full accent-indigo-500 bg-[#121214] h-1.5 rounded cursor-pointer">
+            </div>`;
+        }
+
+        function bindBaseEvents() {
+            const bText = document.getElementById('base-text');
+            const bColor = document.getElementById('base-color');
+            const btnV = document.getElementById('btn-dir-v');
+            const btnH = document.getElementById('btn-dir-h');
+
+            bText?.addEventListener('input', e => { window.appState.base.text = e.target.value; renderPreviewDOM(); renderTimeline(); updateExportCode(); });
+            bColor?.addEventListener('input', e => { window.appState.base.color = e.target.value; renderPreviewDOM(); updateExportCode(); });
+            
+            btnV?.addEventListener('click', () => { window.appState.global.splitDir = 'vertical'; renderFocusedClipEditor(); renderPreviewDOM(); updateExportCode(); });
+            btnH?.addEventListener('click', () => { window.appState.global.splitDir = 'horizontal'; renderFocusedClipEditor(); renderPreviewDOM(); updateExportCode(); });
+
+            ['dur', 'shift', 'rotate', 'blur'].forEach(prop => {
+                const num = document.getElementById(`base-num-${prop}`);
+                const rng = document.getElementById(`base-rng-${prop}`);
+                if (num && rng) {
+                    num.addEventListener('input', e => {
+                        let val = parseFloat(e.target.value);
+                        window.appState.base[prop] = val; rng.value = val;
+                        renderTimeline(); updateFrame(currentTime); updateExportCode();
+                    });
+                    rng.addEventListener('input', e => {
+                        let val = parseFloat(e.target.value);
+                        window.appState.base[prop] = val; num.value = val;
+                        renderTimeline(); updateFrame(currentTime); updateExportCode();
+                    });
+                }
+            });
+        }
+
+        function bindClipEvents(clipId) {
+            const cText = document.getElementById('f-clip-text');
+            const cColor = document.getElementById('f-clip-color');
+            const cRise = document.getElementById('f-clip-rise');
+
+            cText?.addEventListener('input', e => { updateClipData(clipId, 'text', e.target.value); });
+            cColor?.addEventListener('input', e => { updateClipData(clipId, 'color', e.target.value); });
+            cRise?.addEventListener('change', e => { updateClipData(clipId, 'riseType', e.target.value); });
+
+            ['dur', 'size', 'posX', 'posY', 'glow', 'shadow'].forEach(prop => {
+                const num = document.getElementById(`clip-num-${prop}`);
+                const rng = document.getElementById(`clip-rng-${prop}`);
+                if (num && rng) {
+                    num.addEventListener('input', e => {
+                        let val = parseFloat(e.target.value); rng.value = val;
+                        updateClipData(clipId, prop, val);
+                    });
+                    rng.addEventListener('input', e => {
+                        let val = parseFloat(e.target.value); num.value = val;
+                        updateClipData(clipId, prop, val);
+                    });
+                }
+            });
+        }
+
+        window.updateClipData = function(id, prop, val) {
+            const clip = window.appState.clips.find(c => c.id === id);
+            if(clip) {
+                clip[prop] = (prop==='text'||prop==='color'||prop==='riseType') ? val : parseFloat(val);
+                renderPreviewDOM();
+                renderTimeline(); 
+                updateFrame(currentTime);
+                updateExportCode();
+            }
+        };
+
+        window.deleteClip = function(id) {
+            window.appState.clips = window.appState.clips.filter(c => c.id !== id);
+            window.activeClipId = 'base';
+            window.appState.selectedClipIds = ['base'];
+            renderFocusedClipEditor();
+            renderPreviewDOM();
+            renderTimeline();
+            updateFrame(currentTime);
+            updateExportCode();
+        };
+
+        document.getElementById('global-font').addEventListener('change', e => { window.appState.global.font = e.target.value; renderPreviewDOM(); updateExportCode(); });
+        document.getElementById('global-easing').addEventListener('change', e => { window.appState.global.easing = e.target.value; updateFrame(currentTime); updateExportCode(); });
+        document.getElementById('global-flash').addEventListener('change', e => { window.appState.global.flash = e.target.checked; });
+        
+        document.getElementById('global-max-time').addEventListener('input', e => {
+            const val = parseFloat(e.target.value);
+            window.appState.global.maxTime = val;
+            syncStateToUI();
+            renderTimeline();
+            resetAnimation();
+        });
+
+        window.renderPreviewDOM = function() {
+            const group = document.getElementById('text-transform-group');
+            let html = `
+                <div id="prev-base" class="absolute inset-0 flex items-center justify-center pointer-events-none" style="opacity: 0;">
+                    <div id="prev-base-1" class="absolute font-bold text-center leading-none tracking-tight text-white whitespace-nowrap" style="font-family: ${window.appState.global.font}; font-size: 96px; color: ${window.appState.base.color}; opacity: 0; pointer-events: none;">${window.appState.base.text}</div>
+                    <div id="prev-base-2" class="absolute font-bold text-center leading-none tracking-tight text-white whitespace-nowrap" style="font-family: ${window.appState.global.font}; font-size: 96px; color: ${window.appState.base.color}; opacity: 0; pointer-events: none;">${window.appState.base.text}</div>
+                </div>
+            `;
+            window.appState.clips.forEach(clip => {
+                const shadow = `0 0 ${clip.glow/2}px ${clip.color}80, 0 0 ${clip.glow}px ${clip.color}40, 2px 2px 10px rgba(0,0,0,${clip.shadow/100})`;
+                html += `
+                <div class="absolute inset-0 flex items-center justify-center overflow-visible pointer-events-none">
+                    <div id="prev-${clip.id}" class="absolute font-bold text-center leading-none tracking-tight whitespace-nowrap" style="font-family: ${window.appState.global.font}; font-size: ${clip.size}px; color: ${clip.color}; text-shadow: ${shadow}; transform: translate(${clip.posX}px, ${clip.posY}px); opacity: 0; pointer-events: none;">${clip.text}</div>
+                </div>`;
+            });
+            group.innerHTML = html;
+            
+            const p1 = document.getElementById('prev-base-1');
+            const p2 = document.getElementById('prev-base-2');
+            if(p1 && p2) {
+                if(window.appState.global.splitDir === 'vertical') {
+                    p1.style.clipPath = 'polygon(0 0, 100% 0, 100% 50%, 0 50%)';
+                    p2.style.clipPath = 'polygon(0 50%, 100% 50%, 100% 100%, 0 100%)';
+                } else {
+                    p1.style.clipPath = 'polygon(0 0, 50% 0, 50% 100%, 0 100%)';
+                    p2.style.clipPath = 'polygon(50% 0, 100% 0, 100% 100%, 50% 100%)';
+                }
+            }
+            updateFrame(currentTime);
+        }
+
+        window.selectClip = function(id) {
+            window.activeClipId = id;
+            window.appState.selectedClipIds = [id];
+            switchTab('clip');
+            renderFocusedClipEditor();
+            renderTimeline(); 
+        };
+
+        function renderTimelineRuler() {
+            const ruler = document.getElementById('timeline-ruler');
+            const maxTime = window.appState.global.maxTime || 5.0;
+            const widthPixels = maxTime * PIXELS_PER_SECOND;
+            
+            ruler.style.width = `${widthPixels}px`;
+            document.getElementById('timeline-clips').style.width = `${widthPixels}px`;
+            
+            let rulerHtml = '';
+            const steps = maxTime * 2; 
+            for(let i = 0; i <= steps; i++) {
+                const sec = i * 0.5;
+                const pos = sec * PIXELS_PER_SECOND;
+                const isWhole = sec % 1.0 === 0;
+                rulerHtml += `
+                    <div class="absolute top-1 pl-1 ${isWhole?'border-l border-zinc-600 h-2.5 text-zinc-300':'border-l border-zinc-700/50 h-1.5 text-zinc-500'}" style="left: ${pos}px">
+                        ${isWhole ? sec.toFixed(1) + 's' : ''}
+                    </div>
+                `;
+            }
+            ruler.innerHTML = rulerHtml;
+        }
+
+        window.renderTimeline = function() {
+            renderTimelineRuler();
+
+            const tracks = document.getElementById('timeline-tracks');
+            const clips = document.getElementById('timeline-clips');
+            
+            let tHtml = `<div class="h-6 bg-[#1a1a1d] border-b border-[#2d2d34] px-2 flex items-center justify-between"><span>トラック</span></div>`;
+            let cHtml = `<div id="playback-head" class="absolute top-0 bottom-0 w-0.5 bg-red-500 z-20 pointer-events-none left-0 shadow-[0_0_5px_red]"><div class="w-3 h-3 bg-red-500 rotate-45 -translate-x-[5px] -translate-y-[1.5px] shadow-md shadow-black/50"></div></div>`;
+
+            const isBaseSelected = window.appState.selectedClipIds.includes('base');
+            tHtml += `<div onclick="selectClip('base')" class="h-10 border-b border-[#2d2d34]/60 px-3 flex items-center ${isBaseSelected?'bg-rose-950/20 text-rose-300 border-l-4 border-l-rose-500':'bg-[#202024]/40 text-rose-400/80'} font-bold shrink-0 cursor-pointer text-xs">Text 1 (ベース)</div>`;
+            
+            const baseObj = window.appState.base;
+            const baseEnd = baseObj.start + baseObj.dur;
+            const bFadeWidth = Math.min(baseObj.dur, 0.2) * PIXELS_PER_SECOND;
+
+            cHtml += `
+            <div class="h-10 flex items-center relative border-b border-dashed border-[#2d2d34]/30 shrink-0">
+                <div id="tl-base" class="absolute h-7 ${isBaseSelected?'bg-rose-500/40 border-rose-400 ring-1 ring-rose-400':'bg-rose-600/20 border-rose-600/80'} border rounded px-2 flex items-center justify-between text-[10px] font-bold text-rose-200 shadow-md select-none" style="left:${baseObj.start*PIXELS_PER_SECOND}px; width:${baseObj.dur*PIXELS_PER_SECOND}px;">
+                    <div class="absolute right-0 top-0 bottom-0 fade-stripes rounded-r" style="width: ${bFadeWidth}px; border-l: 1px dashed rgba(244,63,94,0.4);" title="消去フェードアウト期間">
+                        <span class="absolute right-1 bottom-0.5 text-[8px] text-rose-300 pointer-events-none">消➔</span>
+                    </div>
+                    
+                    <div class="absolute left-0 top-0 bottom-0 w-1.5 hover:bg-rose-400 cursor-w-resize rounded-l z-20" onmousedown="startResizeClip(event, 'base', 'left')"></div>
+                    <span class="truncate pointer-events-none z-10 mr-4" onmousedown="startDragClip(event, 'base')">${baseObj.text}</span>
+                    <span class="text-[8px] font-mono opacity-80 pointer-events-none z-10 mr-4">${baseObj.start.toFixed(1)}s - ${baseEnd.toFixed(1)}s</span>
+                    <div class="absolute right-0 top-0 bottom-0 w-1.5 hover:bg-rose-400 cursor-e-resize rounded-r z-20" onmousedown="startResizeClip(event, 'base', 'right')"></div>
+                </div>
+            </div>`;
+
+            window.appState.clips.forEach((clip, i) => {
+                const isSelected = window.appState.selectedClipIds.includes(clip.id);
+                tHtml += `<div onclick="selectClip('${clip.id}')" class="h-10 border-b border-[#2d2d34]/60 px-3 flex items-center ${isSelected?'bg-indigo-950/20 text-indigo-300 border-l-4 border-l-indigo-500':'bg-[#202024]/40 text-indigo-400/80'} font-bold shrink-0 cursor-pointer text-xs">Clip ${i+1} (出現)</div>`;
+                
+                const clipEnd = clip.start + clip.dur;
+                const cFadeWidth = Math.min(clip.dur, 0.2) * PIXELS_PER_SECOND;
+
+                cHtml += `
+                <div class="h-10 flex items-center relative border-b border-dashed border-[#2d2d34]/30 shrink-0">
+                    <div id="tl-${clip.id}" class="absolute h-7 ${isSelected?'bg-indigo-500/40 border-indigo-400 ring-1 ring-indigo-400':'bg-indigo-600/20 border-indigo-600/80'} border rounded px-2 flex items-center justify-between text-[10px] font-bold text-indigo-200 shadow-md select-none" style="left:${clip.start*PIXELS_PER_SECOND}px; width:${clip.dur*PIXELS_PER_SECOND}px;">
+                        <div class="absolute right-0 top-0 bottom-0 fade-stripes-indigo rounded-r" style="width: ${cFadeWidth}px; border-l: 1px dashed rgba(99,102,241,0.4);" title="消去フェードアウト期間">
+                            <span class="absolute right-1 bottom-0.5 text-[8px] text-indigo-300 pointer-events-none">消➔</span>
+                        </div>
+
+                        <div class="absolute left-0 top-0 bottom-0 w-1.5 hover:bg-indigo-400 cursor-w-resize rounded-l z-20" onmousedown="startResizeClip(event, '${clip.id}', 'left')"></div>
+                        <span class="truncate pointer-events-none z-10 mr-4" onmousedown="startDragClip(event, '${clip.id}')">${clip.text}</span>
+                        <span class="text-[8px] font-mono opacity-80 pointer-events-none z-10 mr-4">${clip.start.toFixed(1)}s - ${clipEnd.toFixed(1)}s</span>
+                        <div class="absolute right-0 top-0 bottom-0 w-1.5 hover:bg-indigo-400 cursor-e-resize rounded-r z-20" onmousedown="startResizeClip(event, '${clip.id}', 'right')"></div>
+                    </div>
+                </div>`;
+            });
+
+            tracks.innerHTML = tHtml;
+            clips.innerHTML = cHtml;
+        }
+
+        let draggingClipId = null;
+        let draggingStarts = {}; 
+        let dragStartX = 0;
+
+        let resizingClipId = null;
+        let resizingHandleSide = null; 
+        let resizeStartLeft = 0;
+        let resizeStartWidth = 0;
+
+        function getSnappedStart(proposedStart, duration, currentId) {
+            const snapThreshold = 0.08; 
+            let finalStart = proposedStart;
+            let snapped = false;
+            let snapLinePos = -1;
+
+            const targets = [];
+            
+            if (currentId !== 'base') {
+                targets.push(window.appState.base.start);
+                targets.push(window.appState.base.start + window.appState.base.dur);
+            }
+            window.appState.clips.forEach(c => {
+                if (c.id !== currentId) {
+                    targets.push(c.start);
+                    targets.push(c.start + c.dur);
+                }
+            });
+
+            targets.push(currentTime);
+            const maxTime = window.appState.global.maxTime || 5.0;
+            for (let t = 0; t <= maxTime; t += 0.5) {
+                targets.push(t);
+            }
+
+            for (let t of targets) {
+                if (Math.abs(proposedStart - t) < snapThreshold) {
+                    finalStart = t;
+                    snapped = true;
+                    snapLinePos = t * PIXELS_PER_SECOND;
+                    break;
+                }
+            }
+
+            if (!snapped) {
+                const proposedEnd = proposedStart + duration;
+                for (let t of targets) {
+                    if (Math.abs(proposedEnd - t) < snapThreshold) {
+                        finalStart = t - duration;
+                        snapped = true;
+                        snapLinePos = t * PIXELS_PER_SECOND;
+                        break;
+                    }
+                }
+            }
+
+            const guideBar = document.getElementById('snap-guide-bar');
+            if (snapped && guideBar) {
+                guideBar.style.left = `${snapLinePos}px`;
+                guideBar.classList.remove('hidden');
+            } else if (guideBar) {
+                guideBar.classList.add('hidden');
+            }
+
+            return finalStart;
+        }
+
+        window.startDragClip = function(e, id) {
+            if (e.button !== 0) return; 
+            e.stopPropagation();
+
+            draggingClipId = id;
+            dragStartX = e.clientX;
+
+            if (!window.appState.selectedClipIds.includes(id)) {
+                window.appState.selectedClipIds = [id];
+                window.activeClipId = id;
+            }
+
+            draggingStarts = {};
+            window.appState.selectedClipIds.forEach(cid => {
+                const obj = cid === 'base' ? window.appState.base : window.appState.clips.find(c => c.id === cid);
+                if (obj) {
+                    draggingStarts[cid] = obj.start;
+                }
+            });
+
+            renderTimeline();
+            renderFocusedClipEditor();
+        };
+
+        window.startResizeClip = function(e, id, side) {
+            e.stopPropagation();
+            if (e.button !== 0) return;
+
+            resizingClipId = id;
+            resizingHandleSide = side;
+            dragStartX = e.clientX;
+
+            const obj = id === 'base' ? window.appState.base : window.appState.clips.find(c => c.id === id);
+            resizeStartLeft = obj.start * PIXELS_PER_SECOND;
+            resizeStartWidth = obj.dur * PIXELS_PER_SECOND;
+
+            window.activeClipId = id;
+            window.appState.selectedClipIds = [id];
+            renderTimeline();
+            renderFocusedClipEditor();
+        };
+
+        let isRightDragging = false;
+        let rightDragStartX = 0;
+        let rightDragStartY = 0;
+        const timelineContainerRight = document.getElementById('timeline-container-right');
+        const dragSelectBox = document.getElementById('drag-select-box');
+
+        timelineContainerRight?.addEventListener('contextmenu', e => e.preventDefault()); 
+        timelineContainerRight?.addEventListener('mousedown', e => {
+            if (e.button === 2) { 
+                isRightDragging = true;
+                const rect = timelineContainerRight.getBoundingClientRect();
+                rightDragStartX = e.clientX - rect.left + timelineContainerRight.scrollLeft;
+                rightDragStartY = e.clientY - rect.top + timelineContainerRight.scrollTop;
+                
+                dragSelectBox.style.left = `${rightDragStartX}px`;
+                dragSelectBox.style.top = `${rightDragStartY}px`;
+                dragSelectBox.style.width = '0px';
+                dragSelectBox.style.height = '0px';
+                dragSelectBox.classList.remove('hidden');
+            }
+        });
+
+        window.addEventListener('mousemove', e => {
+            if (draggingClipId) {
+                const deltaX = e.clientX - dragStartX;
+                const deltaSec = deltaX / PIXELS_PER_SECOND;
+
+                let maxShiftSec = 0;
+                window.appState.selectedClipIds.forEach(cid => {
+                    const obj = cid === 'base' ? window.appState.base : window.appState.clips.find(c => c.id === cid);
+                    if (obj) {
+                        const initStart = draggingStarts[cid];
+                        if (initStart + deltaSec < 0) {
+                            maxShiftSec = Math.min(maxShiftSec, -initStart);
+                        }
+                        const maxTime = window.appState.global.maxTime || 5.0;
+                        if (initStart + obj.dur + deltaSec > maxTime) {
+                            maxShiftSec = Math.max(maxShiftSec, maxTime - obj.dur - initStart);
+                        }
+                    }
+                });
+
+                window.appState.selectedClipIds.forEach(cid => {
+                    const obj = cid === 'base' ? window.appState.base : window.appState.clips.find(c => c.id === cid);
+                    if (obj) {
+                        let finalSec = draggingStarts[cid] + deltaSec;
+                        if (cid === draggingClipId) {
+                            finalSec = getSnappedStart(finalSec, obj.dur, cid);
+                        } else {
+                            finalSec = draggingStarts[cid] + (finalSec - draggingStarts[draggingClipId]);
+                        }
+                        
+                        obj.start = Math.max(0, parseFloat(finalSec.toFixed(2)));
+                    }
+                });
+
+                renderTimeline();
+                updateFrame(currentTime);
+            }
+
+            if (resizingClipId) {
+                const deltaX = e.clientX - dragStartX;
+                const obj = resizingClipId === 'base' ? window.appState.base : window.appState.clips.find(c => c.id === resizingClipId);
+                const maxTime = window.appState.global.maxTime || 5.0;
+
+                if (resizingHandleSide === 'right') {
+                    let newWidth = resizeStartWidth + deltaX;
+                    if (newWidth < 20) newWidth = 20; 
+                    if (resizeStartLeft + newWidth > maxTime * PIXELS_PER_SECOND) {
+                        newWidth = maxTime * PIXELS_PER_SECOND - resizeStartLeft;
+                    }
+                    
+                    obj.dur = parseFloat((newWidth / PIXELS_PER_SECOND).toFixed(2));
+                } else if (resizingHandleSide === 'left') {
+                    let newLeft = resizeStartLeft + deltaX;
+                    if (newLeft < 0) newLeft = 0;
+                    
+                    let newWidth = resizeStartWidth - (newLeft - resizeStartLeft);
+                    if (newWidth < 20) {
+                        newWidth = 20;
+                        newLeft = resizeStartLeft + resizeStartWidth - 20;
+                    }
+                    
+                    obj.start = parseFloat((newLeft / PIXELS_PER_SECOND).toFixed(2));
+                    obj.dur = parseFloat((newWidth / PIXELS_PER_SECOND).toFixed(2));
+                }
+                
+                renderTimeline();
+                renderFocusedClipEditor();
+                updateFrame(currentTime);
+            }
+
+            if (isRightDragging) {
+                const rect = timelineContainerRight.getBoundingClientRect();
+                const curX = e.clientX - rect.left + timelineContainerRight.scrollLeft;
+                const curY = e.clientY - rect.top + timelineContainerRight.scrollTop;
+                
+                const boxX = Math.min(rightDragStartX, curX);
+                const boxY = Math.min(rightDragStartY, curY);
+                const boxW = Math.abs(rightDragStartX - curX);
+                const boxH = Math.abs(rightDragStartY - curY);
+                
+                dragSelectBox.style.left = `${boxX}px`;
+                dragSelectBox.style.top = `${boxY}px`;
+                dragSelectBox.style.width = `${boxW}px`;
+                dragSelectBox.style.height = `${boxH}px`;
+                
+                const selected = [];
+                const clipsElements = timelineContainerRight.querySelectorAll('[id^="tl-"]');
+                clipsElements.forEach(el => {
+                    const cid = el.id.replace('tl-', '');
+                    const elRect = el.getBoundingClientRect();
+                    const elLeft = elRect.left - rect.left + timelineContainerRight.scrollLeft;
+                    const elTop = elRect.top - rect.top + timelineContainerRight.scrollTop;
+                    
+                    const elRight = elLeft + elRect.width;
+                    const elBottom = elTop + elRect.height;
+                    
+                    if (boxX < elRight && boxX + boxW > elLeft && boxY < elBottom && boxY + boxH > elTop) {
+                        selected.push(cid);
+                    }
+                });
+                
+                if (selected.length > 0) {
+                    window.appState.selectedClipIds = selected;
+                    window.activeClipId = selected[0];
+                } else {
+                    window.appState.selectedClipIds = [];
+                }
+                renderTimeline();
+            }
+        });
+
+        window.addEventListener('mouseup', () => {
+            if (draggingClipId || resizingClipId) {
+                draggingClipId = null; resizingClipId = null;
+                document.getElementById('snap-guide-bar').classList.add('hidden');
+                updateExportCode();
+                renderFocusedClipEditor();
+            }
+            if (isRightDragging) {
+                isRightDragging = false;
+                dragSelectBox.classList.add('hidden');
+                renderFocusedClipEditor();
+            }
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'd') {
+                e.preventDefault();
+                if (window.activeClipId && window.activeClipId !== 'base') {
+                    const origin = window.appState.clips.find(c => c.id === window.activeClipId);
+                    if (origin) {
+                        const newId = 'clip_' + Date.now();
+                        const copy = Object.assign({}, origin, {
+                            id: newId,
+                            start: parseFloat((origin.start + origin.dur).toFixed(2)) 
+                        });
+                        
+                        window.appState.clips.push(copy);
+                        window.activeClipId = newId;
+                        window.appState.selectedClipIds = [newId];
+                        
+                        renderPreviewDOM();
+                        renderTimeline();
+                        renderFocusedClipEditor();
+                        updateExportCode();
+                        showToast('クリップを複製しました');
+                    }
+                }
+            }
+        });
+
+        function getEasingValue(t) {
+            const easing = window.appState.global.easing;
+            if (easing === 'linear') return t;
+            else if (easing.includes('0.175')) { const s = 1.70158; const t2 = t - 1; return t2 * t2 * ((s + 1) * t2 + s) + 1; }
+            else if (easing.includes('0.25')) return 1 - Math.pow(1 - t, 5);
+            else return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        }
+
+        window.updateFrame = function(sec) {
+            const b = window.appState.base;
+            let pBase = 0;
+            let opBase = 1;
+            
+            if (sec < b.start) {
+                pBase = 0;
+                opBase = 1;
+            } else if (sec >= b.start && sec <= b.start + b.dur) {
+                pBase = getEasingValue((sec - b.start) / b.dur);
+                opBase = 1 - pBase;
+                const fadeOutStart = b.start + b.dur - 0.2;
+                if (sec > fadeOutStart && b.dur > 0.2) {
+                    opBase = Math.min(opBase, (b.start + b.dur - sec) / 0.2);
+                }
+            } else {
+                pBase = 1;
+                opBase = 0;
+            }
+            
+            const pb = document.getElementById('prev-base');
+            const p1 = document.getElementById('prev-base-1');
+            const p2 = document.getElementById('prev-base-2');
+            
+            if (pb && p1 && p2) {
+                if (opBase > 0) {
+                    pb.style.opacity = '1';
+                    const sft = b.shift * pBase; 
+                    const rot = b.rotate * pBase; 
+                    const blr = b.blur * pBase;
+                    
+                    if (window.appState.global.splitDir === 'vertical') {
+                        p1.style.transform = `translateY(-${sft}px) rotate(-${rot}deg) scale(${1 - pBase * 0.1})`;
+                        p2.style.transform = `translateY(${sft}px) rotate(${rot}deg) scale(${1 - pBase * 0.1})`;
+                    } else {
+                        p1.style.transform = `translateX(-${sft}px) rotate(-${rot}deg) scale(${1 - pBase * 0.1})`;
+                        p2.style.transform = `translateX(${sft}px) rotate(${rot}deg) scale(${1 - pBase * 0.1})`;
+                    }
+                    p1.style.opacity = opBase; 
+                    p2.style.opacity = opBase;
+                    p1.style.filter = `blur(${blr}px)`; 
+                    p2.style.filter = `blur(${blr}px)`;
+                } else {
+                    pb.style.opacity = '0';
+                    p1.style.opacity = '0';
+                    p2.style.opacity = '0';
+                }
+            }
+
+            if (window.appState.global.flash && impactFlash) {
+                if (sec >= b.start && sec <= b.start + 0.15) {
+                    if (!lastPlayedImpact) { 
+                        impactFlash.style.opacity = '0.4'; 
+                        setTimeout(() => { if(impactFlash) impactFlash.style.opacity = '0'; }, 100); 
+                        lastPlayedImpact = true; 
+                    }
+                } else if (sec < b.start || sec > b.start + 0.3) {
+                    lastPlayedImpact = false;
+                }
+            }
+
+            window.appState.clips.forEach(clip => {
+                const el = document.getElementById('prev-' + clip.id);
+                if(!el) return;
+                
+                let p = 0;
+                let opacity = 0;
+                const end = clip.start + clip.dur;
+                
+                if (sec >= clip.start && sec <= end) {
+                    const animDur = Math.min(clip.dur, 1.2);
+                    if (sec < clip.start + animDur) {
+                        p = getEasingValue((sec - clip.start) / animDur); opacity = p;
+                    } else {
+                        p = 1; opacity = 1;
+                    }
+                    const fadeOutStart = end - 0.2;
+                    if (sec > fadeOutStart && clip.dur > 0.2) opacity = (end - sec) / 0.2;
+                } else {
+                    p = 0; opacity = 0;
+                }
+                
+                if (opacity > 0) {
+                    if (clip.riseType === 'rise-3d') {
+                        const yStart = 180;
+                        el.style.transform = `translate(${clip.posX}px, ${clip.posY + yStart * (1-p)}px) scale(${0.8 + p*0.2}) rotateX(${45 * (1-p)}deg)`;
+                        el.style.filter = `blur(${4 * (1-p)}px)`;
+                    } else if (clip.riseType === 'slide-up') {
+                        const yStart = 150;
+                        el.style.transform = `translate(${clip.posX}px, ${clip.posY + yStart * (1-p)}px)`;
+                        el.style.filter = 'none';
+                    } else if (clip.riseType === 'zoom-in') {
+                        el.style.transform = `translate(${clip.posX}px, ${clip.posY}px) scale(${0.1 + p*0.9})`;
+                        el.style.filter = `blur(${8 * (1-p)}px)`;
+                    } else {
+                        el.style.transform = `translate(${clip.posX}px, ${clip.posY}px)`;
+                        el.style.filter = 'none';
+                    }
+                    el.style.opacity = opacity;
+                } else {
+                    el.style.opacity = '0';
+                }
+            });
+
+            const head = document.getElementById('playback-head');
+            if(head) head.style.left = `${sec * PIXELS_PER_SECOND}px`;
+            
+            const maxTime = window.appState.global.maxTime || 5.0;
+            const timeDisp = document.getElementById('val-time-display');
+            if(timeDisp) timeDisp.textContent = `${sec.toFixed(2)}s / ${maxTime.toFixed(2)}s`;
+
+            const rangeFsSeek = document.getElementById('range-fs-seek');
+            if (rangeFsSeek && !isDraggingTimeline) {
+                rangeFsSeek.value = (sec / maxTime) * 500;
+            }
+        }
+
+        function tick(timestamp) {
+            if (!isPlaying) return;
+            if (!lastFrameTime) lastFrameTime = timestamp;
+            currentTime += (timestamp - lastFrameTime) / 1000;
+            lastFrameTime = timestamp;
+
+            const maxTime = window.appState.global.maxTime || 5.0;
+            if (currentTime >= maxTime) {
+                const loop = document.getElementById('chk-loop');
+                if (loop && loop.checked) { currentTime = 0.0; lastPlayedImpact = false; } 
+                else { currentTime = maxTime; isPlaying = false; }
+            }
+            updateFrame(currentTime);
+            if (isPlaying) animationFrameId = requestAnimationFrame(tick);
+            else { resetPlaybackUI(); }
+        }
+
+        function togglePlayback() {
+            const maxTime = window.appState.global.maxTime || 5.0;
+            if (isPlaying) { isPlaying = false; cancelAnimationFrame(animationFrameId); resetPlaybackUI(); } 
+            else {
+                if (currentTime >= maxTime) { currentTime = 0.0; lastPlayedImpact = false; }
+                isPlaying = true; lastFrameTime = 0;
+                document.getElementById('status-badge').textContent="再生中";
+                animationFrameId = requestAnimationFrame(tick);
+            }
+        }
+
+        function resetPlaybackUI() {
+            document.getElementById('status-badge').textContent="停止中";
+        }
+
+        window.resetAnimation = function() {
+            isPlaying = false; cancelAnimationFrame(animationFrameId); currentTime = 0.0; lastPlayedImpact = false;
+            resetPlaybackUI();
+            updateFrame(currentTime);
+        }
+
+        const timelineRuler = document.getElementById('timeline-ruler');
+        let isDraggingTimeline = false;
+        function handleSeek(e) {
+            isPlaying = false; cancelAnimationFrame(animationFrameId);
+            const rect = timelineRuler.getBoundingClientRect();
+            const maxTime = window.appState.global.maxTime || 5.0;
+            currentTime = Math.max(0, Math.min(maxTime * PIXELS_PER_SECOND, e.clientX - rect.left + timelineContainerRight.scrollLeft)) / PIXELS_PER_SECOND;
+            updateFrame(currentTime);
+        }
+        timelineRuler?.addEventListener('mousedown', e => { if (e.button !== 0) return; isDraggingTimeline = true; handleSeek(e); });
+        window.addEventListener('mousemove', e => { if (isDraggingTimeline) handleSeek(e); });
+        window.addEventListener('mouseup', () => { isDraggingTimeline = false; });
+
+        document.getElementById('btn-trigger').addEventListener('click', togglePlayback);
+        document.getElementById('btn-reset').addEventListener('click', resetAnimation);
+        window.addEventListener('keydown', (e) => { if (e.code === 'Space' && e.target.tagName !== 'INPUT') { e.preventDefault(); togglePlayback(); } });
+
+        function switchTab(tabName) {
+            const btnGlobal = document.getElementById('tab-btn-global');
+            const btnClip = document.getElementById('tab-btn-clip');
+            const btnCode = document.getElementById('tab-btn-code');
+
+            const tabGlobal = document.getElementById('tab-global-settings');
+            const tabClip = document.getElementById('tab-clip-settings');
+            const tabCode = document.getElementById('tab-code');
+
+            [btnGlobal, btnClip, btnCode].forEach(btn => {
+                btn.className = "px-2 py-1 text-zinc-400 hover:text-white rounded text-[10px] font-semibold transition-all cursor-pointer";
+            });
+            [tabGlobal, tabClip, tabCode].forEach(tab => tab.classList.add('hidden'));
+
+            if (tabName === 'global') {
+                btnGlobal.className = "px-2 py-1 bg-[#242429] text-zinc-100 rounded text-[10px] font-bold transition-all shadow-sm cursor-pointer";
+                tabGlobal.classList.remove('hidden');
+            } else if (tabName === 'clip') {
+                btnClip.className = "px-2 py-1 bg-[#242429] text-zinc-100 rounded text-[10px] font-bold transition-all shadow-sm cursor-pointer";
+                tabClip.classList.remove('hidden');
+            } else if (tabName === 'code') {
+                btnCode.className = "px-2 py-1 bg-[#242429] text-zinc-100 rounded text-[10px] font-bold transition-all shadow-sm cursor-pointer";
+                tabCode.classList.remove('hidden');
+                updateExportCode();
+            }
+        }
+
+        function updateExportCode() {
+            const codeBlock = document.getElementById('code-block');
+            if(!codeBlock) return;
+
+            const font = window.appState.global.font;
+            const easing = window.appState.global.easing;
+            const color = window.appState.base.color;
+            const shiftVal = window.appState.base.shift;
+            const rotateDeg = window.appState.base.rotate;
+            const blurVal = window.appState.base.blur;
+            
+            const t1_start = window.appState.base.start;
+            const t1_dur = window.appState.base.dur;
+
+            let clip1 = 'polygon(0 0, 100% 0, 100% 50%, 0 50%)';
+            let clip2 = 'polygon(0 50%, 100% 50%, 100% 100%, 0 100%)';
+            let transformActive1 = `translateY(-${shiftVal}px) rotate(-${rotateDeg}deg) scale(0.9)`;
+            let transformActive2 = `translateY(${shiftVal}px) rotate(${rotateDeg}deg) scale(0.9)`;
+
+            if (window.appState.global.splitDir === 'horizontal') {
+                clip1 = 'polygon(0 0, 50% 0, 50% 100%, 0 100%)';
+                clip2 = 'polygon(50% 0, 100% 0, 100% 100%, 50% 100%)';
+                transformActive1 = `translateX(-${shiftVal}px) rotate(-${rotateDeg}deg) scale(0.9)`;
+                transformActive2 = `translateX(${shiftVal}px) rotate(${rotateDeg}deg) scale(0.9)`;
+            }
+
+            let html = `<div class="animation-stage trigger-animation">\n  <div class="split-text-wrap">\n    <div class="split-part part-1">${window.appState.base.text}</div>\n    <div class="split-part part-2">${window.appState.base.text}</div>\n  </div>\n`;
+            window.appState.clips.forEach(c => { html += `  <div class="rising-text-wrap"><div class="rising-text id-${c.id}">${c.text}</div></div>\n`; });
+            html += `</div>`;
+
+            let css = `.animation-stage { position: relative; width: 100%; height: 100%; min-height: 400px; background-color: #0c0c0e; display: flex; align-items: center; justify-content: center; overflow: hidden; perspective: 1200px; }
+.split-part, .rising-text { font-family: ${font}; font-weight: 900; line-height: 1; text-align: center; pointer-events: none; user-select: none; }
+.split-text-wrap, .rising-text-wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: visible; }
+.split-part { position: absolute; color: ${color}; font-size: 96px; transition: transform ${t1_dur}s ${easing} ${t1_start}s, opacity ${t1_dur}s ${easing} ${t1_start}s, filter ${t1_dur}s ${easing} ${t1_start}s; }
+.part-1 { clip-path: ${clip1}; }
+.part-2 { clip-path: ${clip2}; }
+.trigger-animation .part-1 { transform: ${transformActive1}; opacity: 0; filter: blur(${blurVal}px); }
+.trigger-animation .part-2 { transform: ${transformActive2}; opacity: 0; filter: blur(${blurVal}px); }\n`;
+
+            window.appState.clips.forEach(c => {
+                let initT = `translate(${c.posX}px, ${c.posY+150}px) scale(0.85) rotateX(45deg)`; let actT = `translate(${c.posX}px, ${c.posY}px) scale(1) rotateX(0deg)`;
+                if(c.riseType==='slide-up'){ initT=`translate(${c.posX}px, ${c.posY+150}px)`; actT=`translate(${c.posX}px, ${c.posY}px)`; }
+                else if(c.riseType==='zoom-in'){ initT=`translate(${c.posX}px, ${c.posY}px) scale(0.1)`; actT=`translate(${c.posX}px, ${c.posY}px) scale(1)`; }
+                else if(c.riseType==='fade-only'){ initT=`translate(${c.posX}px, ${c.posY}px)`; actT=initT; }
+
+                css += `.id-${c.id} { position: absolute; font-size: ${c.size}px; color: ${c.color}; text-shadow: 0 0 ${c.glow/2}px ${c.color}80, 0 0 ${c.glow}px ${c.color}40, 2px 2px 10px rgba(0,0,0,${c.shadow/100}); transform: ${initT}; opacity: 0; filter: blur(4px); transition: transform ${c.dur}s ${easing} ${c.start}s, opacity ${c.dur}s ${easing} ${c.start}s, filter ${c.dur}s ${easing} ${c.start}s; }
+.trigger-animation .id-${c.id} { transform: ${actT}; opacity: 1; filter: blur(0px); }\n`;
+            });
+            codeBlock.textContent = `/* === HTML === */\n${html}\n\n/* === CSS === */\n${css}`;
+        }
+        window.updateExportCode = updateExportCode;
+
+        document.getElementById('btn-copy-code').addEventListener('click', () => {
+            const ta = document.createElement('textarea'); ta.value = document.getElementById('code-block').textContent;
+            document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); showToast('コードをクリップボードにコピーしました！');
+        });
+
+        const btnFullscreenToggle = document.getElementById('btn-fullscreen-toggle');
+        const fsBtnLabel = document.getElementById('fs-btn-label');
+        function toggleTheaterMode(active) {
+            isTheaterMode = active; resetAnimation();
+            const header = document.getElementById('app-header'); const panel = document.getElementById('settings-panel');
+            const timeline = document.getElementById('timeline-area'); const stage = document.getElementById('stage-bg');
+            const fsControls = document.getElementById('fullscreen-controls');
+            
+            if (active) {
+                header.classList.add('hidden'); panel.classList.add('hidden'); timeline.classList.add('hidden');
+                previewContainer.classList.add('fixed', 'inset-0', 'w-screen', 'h-screen', 'z-[100]', 'p-0', 'm-0');
+                stage.className = "w-full h-full rounded-none border-none relative overflow-hidden flex items-center justify-center bg-gradient-to-br from-zinc-950 to-black";
+                document.getElementById('checkerboard').classList.add('hidden');
+                fsBtnLabel.textContent = "戻る"; btnFullscreenToggle.classList.replace('bg-zinc-900/80', 'bg-rose-950/80');
+                
+                if (fsControls) {
+                    fsControls.classList.remove('hidden');
+                    setTimeout(() => {
+                        fsControls.classList.remove('opacity-0', 'scale-95', 'translate-y-10');
+                        fsControls.classList.add('opacity-100', 'scale-100', 'translate-y-0');
+                    }, 50);
+                }
+            } else {
+                header.classList.remove('hidden'); panel.classList.remove('hidden'); timeline.classList.remove('hidden');
+                previewContainer.classList.remove('fixed', 'inset-0', 'w-screen', 'h-screen', 'z-[100]', 'p-0', 'm-0');
+                stage.className = "rounded border border-[#3f3f46] relative overflow-hidden flex items-center justify-center shadow-2xl bg-gradient-to-br from-zinc-900 to-black select-none";
+                document.getElementById('checkerboard').classList.remove('hidden');
+                fsBtnLabel.textContent = "全画面"; btnFullscreenToggle.classList.replace('bg-rose-950/80', 'bg-zinc-900/80');
+            }
+            if (typeof resizeStage === 'function') resizeStage();
+        }
+
+        // --- 補完：初期レンダリングプロセスのキック ---
+        if (typeof syncStateToUI === 'function') syncStateToUI();
+        if (typeof renderTimeline === 'function') renderTimeline();
+        if (typeof renderPreviewDOM === 'function') renderPreviewDOM();
+        if (typeof resizeStage === 'function') resizeStage();
+    </script>
+</body>
+</html>
